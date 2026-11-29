@@ -35,9 +35,27 @@ jobs:
           done
           echo "! השמירה נכשלה"; exit 1
       - name: Wait 10 minutes and start the next run
-        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch') }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sleep 540
-          gh workflow run bot.yml --ref main --repo "$GITHUB_REPOSITORY"
+          for i in 1 2 3 4 5 6; do
+            gh workflow run bot.yml --ref main --repo "$GITHUB_REPOSITORY" && exit 0
+            echo "! ההפעלה הבאה נכשלה, מנסים שוב"; sleep $((20 * i))
+          done
+          exit 1
+      - name: Restart the chain if it stopped
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          alive=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=workflow_dispatch&per_page=5" \
+            --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "$alive" = "0" ]; then
+            echo "השרשרת נעצרה — מפעילים מחדש"
+            for i in 1 2 3 4 5; do
+              gh workflow run bot.yml --ref main --repo "$GITHUB_REPOSITORY" && exit 0
+              sleep $((20 * i))
+            done
+          fi

@@ -336,7 +336,7 @@ def main():
         deal = is_deal(cfg, it, text)
         lines = [
             *(["💎 <b>מציאה!</b>"] if deal else []),
-            (f"⭐ {rule.get('emoji', '📦')} <b>{html.escape(rule['name'])}</b> ⭐" if rule is not GENERIC
+            (f"⭐ {rule.get('emoji', '📦')} <b>{html.escape(rule['name'])}</b> ⭐" if rule.get("priority")
              else f"{rule.get('emoji', '📦')} {html.escape(rule['name'])}"),
             f"<b>{html.escape(it['title'])}</b>",
             f"📍 {html.escape(it['area'])}" + (f" · {html.escape(it['condition'])}" if it["condition"] else ""),
@@ -348,7 +348,7 @@ def main():
             short = desc if len(desc) <= 300 else desc[:300] + "…"
             lines.append(f"<i>{html.escape(short)}</i>")
         lines.append(f'<a href="{it["url"]}">פתיחת המודעה באגורה</a>')
-        if [c for c in chats if send(token, c, "\n".join(lines), silent=(rule is GENERIC and not deal))]:
+        if [c for c in chats if send(token, c, "\n".join(lines), silent=(not rule.get("priority") and not deal))]:
             sent += 1
             seen.append(it["id"]); seen_set.add(it["id"])
         time.sleep(1)
