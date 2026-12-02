@@ -7,7 +7,7 @@ jobs:
       - run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
           i=0
-          for u in "https://www.marmelada.co.il/" "https://www.marmelada.co.il/free" "https://www.marmelada.co.il/search?price=0" "https://www.homeless.co.il/yad2/" "https://www.homeless.co.il/sale/" ; do
+          for u in "https://www.homeless.co.il/yad2/inumber3=65" "https://www.homeless.co.il/yad2/inumber3=65/2" ; do
             i=$((i+1)); code=$(curl -sSL -A "$UA" -o p$i.html -w "%{http_code} %{url_effective}" "$u" || echo FAIL); echo "=== p$i $u -> $code $(wc -c < p$i.html)"
           done
           for f in p*.html; do echo "BEGIN $f"; gzip -9c $f | base64 -w 0; echo; echo "END $f"; done
