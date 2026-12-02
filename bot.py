@@ -355,8 +355,9 @@ def main():
     regions = [norm(r) for r in cfg.get("homeless_regions", [])]
     if regions:
         try:
-            hl = parse_homeless(fetch(f"{HOMELESS}/yad2/inumber3=65"))
-            print(f"הומלס: {len(hl)} מודעות מסירה")
+            page = fetch(f"{HOMELESS}/yad2/inumber3=65")
+            hl = parse_homeless(page)
+            print(f"הומלס: {len(HL_ROW.findall(page))} מודעות בדף, {len(hl)} מהימים האחרונים בלי מחיר")
             found.extend(hl)
         except Exception as e:  # noqa: BLE001
             print("! לא הצלחתי לטעון את הומלס:", e)
