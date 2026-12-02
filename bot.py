@@ -101,6 +101,45 @@ def dims(desc):
     return out
 
 
+# ---------- הומלס (לוח יד שניה, קטגוריית "למסירה") ----------
+
+HOMELESS = "https://www.homeless.co.il"
+HL_ROW = re.compile(r'<tr[^>]*id="ad_(\d+)"(.*?)</tr>', re.S)
+
+
+def parse_homeless(page):
+    items = []
+    for ad_id, body in HL_ROW.findall(page):
+        tds = [html.unescape(re.sub(r"<[^>]+>", "", x)).strip()
+               for x in re.findall(r"<td[^>]*>(.*?)</td>", body, re.S)]
+        if len(tds) < 7:
+            continue
+        cat, title, region, price, date = tds[2], tds[3], tds[4], tds[5], tds[6]
+        try:
+            age = time.time() - time.mktime(time.strptime(date, "%d/%m/%Y"))
+            if age > 3 * 86400:
+                continue  # מודעה ישנה (הומלס מקפיץ מודעות ישנות)
+        except ValueError:
+            pass
+        if re.sub(r"[^\d]", "", price).strip("0"):
+            continue  # מודעה עם מחיר — לא מסירה אמיתית
+        items.append({
+            "id": "h" + ad_id, "source": "homeless",
+            "url": f"{HOMELESS}/yad2/viewad,{ad_id}.aspx",
+            "title": title, "area": region, "condition": "",
+            "extra": cat.replace("למסירה - ", ""),
+        })
+    return items
+
+
+def seats(text):
+    """כמה מקומות ישיבה כתובים במודעה (לשולחן אוכל), או None."""
+    m = re.search(r"(\d{1,2})\s*\+?\s*(?:כיסאות|כסאות|כיסא|כסא|מושבים|מקומות|סועדים|אנשים|איש)", text) \
+        or re.search(r"\+\s*(\d{1,2})\b", text) \
+        or re.search(r"\bל\s*(\d{1,2})\s", text)
+    return int(m.group(1)) if m else None
+
+
 # ---------- התאמה ----------
 
 def has_any(text, words):
@@ -123,6 +162,17 @@ def match(rule, text):
         if not has_any(text, group):
             return False
     return True
+
+
+def seats_line(rule, text):
+    rng = rule.get("seats")
+    if not rng:
+        return ""
+    n = seats(text)
+    if n is None:
+        return "🪑 לא צוין לכמה מקומות"
+    ok = rng[0] <= n <= rng[1]
+    return f"🪑 {n} מקומות " + ("✅" if ok else f"⚠️ (חיפשת {rng[0]}–{rng[1]})")
 
 
 def fit_line(rule, d):
@@ -302,12 +352,24 @@ def main():
     if not found:
         print("! לא נמצאו מודעות — ייתכן שאגורה שינתה את מבנה הדף.")
 
+    regions = [norm(r) for r in cfg.get("homeless_regions", [])]
+    if regions:
+        try:
+            hl = parse_homeless(fetch(f"{HOMELESS}/yad2/inumber3=65"))
+            print(f"הומלס: {len(hl)} מודעות מסירה")
+            found.extend(hl)
+        except Exception as e:  # noqa: BLE001
+            print("! לא הצלחתי לטעון את הומלס:", e)
+
     sent = 0
     for it in found:
         if it["id"] in seen_set:
             continue
         area = norm(it["area"])
-        in_area = any(t in area or area.strip() in t for t in towns if area.strip())
+        if it.get("source") == "homeless":
+            in_area = any(r.strip() in area for r in regions)
+        else:
+            in_area = any(t in area or area.strip() in t for t in towns if area.strip())
         title = norm(it["title"])
         # בדיקה ראשונה לפי כותרת, כדי לא לפתוח כל מודעה
         maybe = [r for r in cfg["items"] if has_any(title, r["title"])]
@@ -317,9 +379,12 @@ def main():
             if token and chat:
                 seen.append(it["id"]); seen_set.add(it["id"])
             continue
-        time.sleep(1)
-        desc = item_description(it["url"])
-        text = norm(it["title"] + " " + desc)
+        if it.get("source") == "homeless":
+            desc = ""
+        else:
+            time.sleep(1)
+            desc = item_description(it["url"])
+        text = norm(it["title"] + " " + it.get("extra", "") + " " + desc)
         rule = next((r for r in maybe if match(r, text)), None)
         if not rule and send_all:
             rule = GENERIC
@@ -341,13 +406,14 @@ def main():
             f"<b>{html.escape(it['title'])}</b>",
             f"📍 {html.escape(it['area'])}" + (f" · {html.escape(it['condition'])}" if it["condition"] else ""),
         ]
-        fl = fit_line(rule, d)
-        if fl:
-            lines.append(fl)
+        for fl in (fit_line(rule, d), seats_line(rule, text)):
+            if fl:
+                lines.append(fl)
         if desc:
             short = desc if len(desc) <= 300 else desc[:300] + "…"
             lines.append(f"<i>{html.escape(short)}</i>")
-        lines.append(f'<a href="{it["url"]}">פתיחת המודעה באגורה</a>')
+        site = "בהומלס" if it.get("source") == "homeless" else "באגורה"
+        lines.append(f'<a href="{it["url"]}">פתיחת המודעה {site}</a>')
         if [c for c in chats if send(token, c, "\n".join(lines), silent=(not rule.get("priority") and not deal))]:
             sent += 1
             seen.append(it["id"]); seen_set.add(it["id"])
